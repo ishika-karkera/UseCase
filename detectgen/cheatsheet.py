@@ -43,10 +43,13 @@ def load_cheatsheet_text(
     mtime = os.path.getmtime(path)
 
     if os.path.exists(cache_path):
-        with open(cache_path) as f:
-            cache = json.load(f)
-        if cache.get("mtime") == mtime and cache.get("source_path") == path:
-            return cache["text"]
+        try:
+            with open(cache_path) as f:
+                cache = json.load(f)
+            if cache["mtime"] == mtime and cache["source_path"] == path:
+                return cache["text"]
+        except (json.JSONDecodeError, KeyError, OSError):
+            pass
 
     text = _parse_workbook(path)
 
