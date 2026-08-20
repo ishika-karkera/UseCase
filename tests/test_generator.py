@@ -24,17 +24,27 @@ GOOD_RESPONSE = json.dumps(GOOD_RESULT)
 
 class FakeBlock:
     def __init__(self, text):
+        self.type = "text"
         self.text = text
 
 
+class FakeThinkingBlock:
+    """A non-text block with no .text attribute, like a real ThinkingBlock."""
+
+    def __init__(self, thinking="pondering the query"):
+        self.type = "thinking"
+        self.thinking = thinking
+
+
 class FakeResponse:
-    def __init__(self, text):
-        self.content = [FakeBlock(text)]
+    def __init__(self, text, leading_blocks=()):
+        self.content = list(leading_blocks) + [FakeBlock(text)]
 
 
 class FakeMessages:
-    def __init__(self, responses):
+    def __init__(self, responses, leading_blocks=()):
         self._responses = list(responses)
+        self._leading_blocks = leading_blocks
         self.calls = []
 
     def create(self, **kwargs):
@@ -42,12 +52,12 @@ class FakeMessages:
         item = self._responses.pop(0)
         if isinstance(item, Exception):
             raise item
-        return FakeResponse(item)
+        return FakeResponse(item, leading_blocks=self._leading_blocks)
 
 
 class FakeClient:
-    def __init__(self, responses):
-        self.messages = FakeMessages(responses)
+    def __init__(self, responses, leading_blocks=()):
+        self.messages = FakeMessages(responses, leading_blocks=leading_blocks)
 
 
 def test_generate_use_case_happy_path(monkeypatch):
@@ -60,6 +70,32 @@ def test_generate_use_case_happy_path(monkeypatch):
     assert result["_validator_issues"] == []
     assert len(client.messages.calls) == 1
     assert "CHEATSHEET TEXT" in client.messages.calls[0]["system"]
+
+
+def test_generate_use_case_skips_thinking_block(monkeypatch):
+    """A thinking block ahead of the text block must not break text extraction."""
+    monkeypatch.setattr(generator.time, "sleep", lambda *_: None)
+    client = FakeClient([GOOD_RESPONSE], leading_blocks=[FakeThinkingBlock()])
+
+    result = generator.generate_use_case("Detect brute force logins", "CHEATSHEET TEXT", client=client)
+
+    assert result["title"] == "Brute force login"
+    assert result["dql_query"] == GOOD_RESULT["dql_query"]
+    assert result["_validator_issues"] == []
+
+
+def test_extract_text_raises_when_no_text_block():
+    class ThinkingOnlyResponse:
+        content = [FakeThinkingBlock()]
+
+    with pytest.raises(generator.GenerationError, match="no text block"):
+        generator._extract_text(ThinkingOnlyResponse())
+
+
+def test_parse_response_accepts_uppercase_json_fence():
+    fenced = "```JSON\n" + GOOD_RESPONSE + "\n```"
+    data = generator._parse_response(fenced)
+    assert data["title"] == "Brute force login"
 
 
 def test_generate_use_case_retries_on_bad_json(monkeypatch):
@@ -89,6 +125,75 @@ def test_generate_use_case_repairs_invalid_query(monkeypatch):
 
     assert result["dql_query"].startswith("stream=")
     assert result["_validator_issues"] == []
+    assert len(client.messages.calls) == 2
+
+
+def test_query_repair_keeps_original_non_query_fields(monkeypatch):
+    """Only dql_query is taken from the repair response; the rest stays original."""
+    monkeypatch.setattr(generator.time, "sleep", lambda *_: None)
+    bad_query_result = dict(GOOD_RESULT, dql_query="where status='FAILED'")
+    drifted_repair = dict(
+        GOOD_RESULT,
+        title="Something completely different",
+        description="a scenario-blind rewrite",
+        mitre_techniques=["T9999"],
+        severity="low",
+    )
+    client = FakeClient([json.dumps(bad_query_result), json.dumps(drifted_repair)])
+
+    result = generator.generate_use_case("Detect brute force logins", "CHEATSHEET TEXT", client=client)
+
+    assert result["dql_query"] == GOOD_RESULT["dql_query"]
+    assert result["title"] == GOOD_RESULT["title"]
+    assert result["description"] == GOOD_RESULT["description"]
+    assert result["mitre_techniques"] == GOOD_RESULT["mitre_techniques"]
+    assert result["severity"] == GOOD_RESULT["severity"]
+    assert result["_validator_issues"] == []
+
+
+def test_validator_repair_prompt_includes_scenario(monkeypatch):
+    monkeypatch.setattr(generator.time, "sleep", lambda *_: None)
+    bad_query_result = dict(GOOD_RESULT, dql_query="where status='FAILED'")
+    client = FakeClient([json.dumps(bad_query_result), GOOD_RESPONSE])
+
+    generator.generate_use_case("Detect brute force logins", "CHEATSHEET TEXT", client=client)
+
+    repair_call = client.messages.calls[1]
+    assert "Detect brute force logins" in repair_call["messages"][0]["content"]
+
+
+def test_generate_use_case_repairs_wrong_field_types(monkeypatch):
+    """A response with wrong types goes through the existing schema repair path."""
+    monkeypatch.setattr(generator.time, "sleep", lambda *_: None)
+    bad_types = dict(GOOD_RESULT, dql_query={"query": "stream=authentication"})
+    client = FakeClient([json.dumps(bad_types), GOOD_RESPONSE])
+
+    result = generator.generate_use_case("Detect brute force logins", "CHEATSHEET TEXT", client=client)
+
+    assert result["title"] == "Brute force login"
+    assert len(client.messages.calls) == 2
+    assert "dql_query" in client.messages.calls[1]["messages"][0]["content"]
+
+
+def test_generate_use_case_fails_on_persistently_invalid_severity(monkeypatch):
+    monkeypatch.setattr(generator.time, "sleep", lambda *_: None)
+    bad_severity = json.dumps(dict(GOOD_RESULT, severity="extremely spicy"))
+    client = FakeClient([bad_severity, bad_severity])
+
+    with pytest.raises(generator.GenerationError):
+        generator.generate_use_case("Detect brute force logins", "CHEATSHEET TEXT", client=client)
+
+    assert len(client.messages.calls) == 2
+
+
+def test_generate_use_case_rejects_non_string_list_items(monkeypatch):
+    monkeypatch.setattr(generator.time, "sleep", lambda *_: None)
+    bad_list = json.dumps(dict(GOOD_RESULT, mitre_techniques=[{"id": "T1110"}]))
+    client = FakeClient([bad_list, GOOD_RESPONSE])
+
+    result = generator.generate_use_case("Detect brute force logins", "CHEATSHEET TEXT", client=client)
+
+    assert result["mitre_techniques"] == ["T1110"]
     assert len(client.messages.calls) == 2
 
 

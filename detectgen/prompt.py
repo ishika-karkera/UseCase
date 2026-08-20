@@ -43,11 +43,19 @@ def build_repair_prompt(previous_response: str, problem: str) -> str:
     )
 
 
-def build_validator_repair_prompt(dql_query: str, issues: list[str]) -> str:
+def build_validator_repair_prompt(
+    dql_query: str, issues: list[str], scenario: str | None = None
+) -> str:
     issues_text = "\n".join(f"- {issue}" for issue in issues)
-    return (
+    parts = [
         "The DQL query below failed a structural syntax check. Fix the query so it "
-        "passes, keeping the same detection intent. Respond again with ONLY the "
-        "corrected single JSON object (same schema as before), with the dql_query field fixed.\n\n"
-        f"Query:\n{dql_query}\n\nIssues found:\n{issues_text}"
-    )
+        "passes, keeping the same detection intent. Respond again with ONLY a single "
+        "JSON object (same schema as before). Only the dql_query value is used from "
+        "this response; the other fields are kept from your earlier answer, so focus "
+        "entirely on correcting the query."
+    ]
+    if scenario:
+        parts.append(f"Original attack scenario:\n{scenario}")
+    parts.append(f"Query:\n{dql_query}")
+    parts.append(f"Issues found:\n{issues_text}")
+    return "\n\n".join(parts)
