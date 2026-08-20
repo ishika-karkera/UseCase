@@ -31,6 +31,45 @@ def test_main_requires_scenario(monkeypatch, capsys):
     assert "--scenario" in capsys.readouterr().err
 
 
+def test_main_unreadable_scenario_file(monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "fake-key")
+
+    exit_code = cli.main([
+        "generate",
+        "--scenario-file", str(tmp_path / "missing-scenario.txt"),
+        "--cheatsheet", "DQL_CHEAT_SHEET.xlsx",
+        "--output-dir", str(tmp_path / "usecases"),
+    ])
+
+    assert exit_code == 1
+    err = capsys.readouterr().err
+    assert "missing-scenario.txt" in err
+    assert "scenario file" in err
+
+
+def test_main_reads_scenario_file(monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "fake-key")
+    seen = {}
+
+    def fake_generate(scenario, *a, **k):
+        seen["scenario"] = scenario
+        return dict(SAMPLE_RESULT)
+
+    monkeypatch.setattr(cli.generator, "generate_use_case", fake_generate)
+    scenario_path = tmp_path / "scenario.txt"
+    scenario_path.write_text("Detect brute force logins")
+
+    exit_code = cli.main([
+        "generate",
+        "--scenario-file", str(scenario_path),
+        "--cheatsheet", "DQL_CHEAT_SHEET.xlsx",
+        "--output-dir", str(tmp_path / "usecases"),
+    ])
+
+    assert exit_code == 0
+    assert seen["scenario"] == "Detect brute force logins"
+
+
 def test_main_happy_path(monkeypatch, tmp_path, capsys):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "fake-key")
     monkeypatch.setattr(cli.generator, "generate_use_case", lambda *a, **k: dict(SAMPLE_RESULT))

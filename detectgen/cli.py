@@ -29,8 +29,13 @@ def _read_scenario(args) -> str:
     if args.scenario:
         return args.scenario
     if args.scenario_file:
-        with open(args.scenario_file) as f:
-            return f.read()
+        try:
+            with open(args.scenario_file) as f:
+                return f.read()
+        except OSError as exc:
+            raise ValueError(
+                f"could not read scenario file '{args.scenario_file}': {exc}"
+            ) from exc
     raise ValueError("one of --scenario or --scenario-file is required.")
 
 
