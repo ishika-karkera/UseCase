@@ -101,3 +101,27 @@ def test_generate_use_case_transient_error_then_success(monkeypatch):
     result = generator.generate_use_case("Detect brute force logins", "CHEATSHEET TEXT", client=client)
 
     assert result["title"] == "Brute force login"
+
+
+def test_generate_use_case_non_transient_error_raises_immediately(monkeypatch):
+    monkeypatch.setattr(generator.time, "sleep", lambda *_: None)
+    non_transient = Exception("bad request")
+    non_transient.status_code = 400
+    client = FakeClient([non_transient])
+
+    with pytest.raises(generator.GenerationError):
+        generator.generate_use_case("Detect brute force logins", "CHEATSHEET TEXT", client=client)
+
+    assert len(client.messages.calls) == 1
+
+
+def test_generate_use_case_returns_with_issues_if_repair_still_invalid(monkeypatch):
+    monkeypatch.setattr(generator.time, "sleep", lambda *_: None)
+    bad_query_result = dict(GOOD_RESULT, dql_query="where status='FAILED'")
+    still_bad_query_result = dict(GOOD_RESULT, dql_query="where status='FAILED' too")
+    client = FakeClient([json.dumps(bad_query_result), json.dumps(still_bad_query_result)])
+
+    result = generator.generate_use_case("Detect brute force logins", "CHEATSHEET TEXT", client=client)
+
+    assert result["_validator_issues"] != []
+    assert len(client.messages.calls) == 2
