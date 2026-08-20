@@ -61,6 +61,33 @@ def test_save_report_updates_index_json(tmp_path):
     assert index[1]["date"] == "2026-08-21"
 
 
+def test_save_report_recovers_from_corrupted_index(tmp_path, capsys):
+    output_dir = str(tmp_path / "usecases")
+    os.makedirs(output_dir)
+    index_path = os.path.join(output_dir, "index.json")
+    with open(index_path, "w") as f:
+        f.write("{not valid json,,,")
+
+    path = report.save_report(SAMPLE_USE_CASE, output_dir=output_dir, today=date(2026, 8, 20))
+
+    assert os.path.exists(path)
+    assert "corrupted or unreadable" in capsys.readouterr().err
+
+    index = json.load(open(index_path))
+    assert len(index) == 1
+    assert index[0]["title"] == "Brute Force Login Detection"
+
+
+def test_save_report_leaves_valid_json_index_and_no_temp_file(tmp_path):
+    output_dir = str(tmp_path / "usecases")
+    report.save_report(SAMPLE_USE_CASE, output_dir=output_dir, today=date(2026, 8, 20))
+
+    index_path = os.path.join(output_dir, "index.json")
+    index = json.load(open(index_path))
+    assert isinstance(index, list)
+    assert not os.path.exists(index_path + ".tmp")
+
+
 def test_save_report_disambiguates_same_day_collisions(tmp_path):
     output_dir = str(tmp_path / "usecases")
 

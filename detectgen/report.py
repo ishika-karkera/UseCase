@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import sys
 from datetime import date
 
 INDEX_FILENAME = "index.json"
@@ -87,11 +88,19 @@ def save_report(use_case: dict, output_dir: str = "usecases", today: date | None
 
 def _update_index(output_dir: str, use_case: dict, path: str, today: date) -> None:
     index_path = os.path.join(output_dir, INDEX_FILENAME)
+    index = []
     if os.path.exists(index_path):
-        with open(index_path) as f:
-            index = json.load(f)
-    else:
-        index = []
+        try:
+            with open(index_path) as f:
+                index = json.load(f)
+            if not isinstance(index, list):
+                raise ValueError("index is not a JSON list")
+        except (json.JSONDecodeError, OSError, ValueError):
+            print(
+                f"Warning: {index_path} is corrupted or unreadable, starting a fresh index.",
+                file=sys.stderr,
+            )
+            index = []
 
     index.append({
         "title": use_case["title"],
@@ -101,5 +110,9 @@ def _update_index(output_dir: str, use_case: dict, path: str, today: date) -> No
         "path": path,
     })
 
-    with open(index_path, "w") as f:
+    # Write to a temp file in the same directory, then atomically replace, so an
+    # interrupted write cannot leave a truncated index behind.
+    tmp_path = index_path + ".tmp"
+    with open(tmp_path, "w") as f:
         json.dump(index, f, indent=2)
+    os.replace(tmp_path, index_path)
