@@ -71,6 +71,13 @@ def main(argv: list[str] | None = None) -> int:
     except FileNotFoundError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
+    except Exception as exc:
+        print(
+            f"Error: could not load the DQL cheat sheet at '{args.cheatsheet}': {exc}. "
+            f"Pass --cheatsheet <path> to specify a different location.",
+            file=sys.stderr,
+        )
+        return 1
 
     try:
         use_case = generator.generate_use_case(scenario, cheatsheet_text, log_hints=log_hints)
