@@ -11,6 +11,23 @@ def _slugify(title: str) -> str:
     return slug or "use-case"
 
 
+def _get_unique_path(output_dir: str, base_filename: str) -> str:
+    """Find a unique path by appending -N suffix if the base filename exists."""
+    path = os.path.join(output_dir, base_filename)
+    if not os.path.exists(path):
+        return path
+
+    # File exists, need to disambiguate
+    name, ext = os.path.splitext(base_filename)
+    counter = 2
+    while True:
+        new_filename = f"{name}-{counter}{ext}"
+        new_path = os.path.join(output_dir, new_filename)
+        if not os.path.exists(new_path):
+            return new_path
+        counter += 1
+
+
 def _render_markdown(use_case: dict) -> str:
     issues = use_case.get("_validator_issues") or []
     lines = [f"# {use_case['title']}", ""]
@@ -59,7 +76,7 @@ def save_report(use_case: dict, output_dir: str = "usecases", today: date | None
 
     slug = _slugify(use_case["title"])
     filename = f"{today.isoformat()}-{slug}.md"
-    path = os.path.join(output_dir, filename)
+    path = _get_unique_path(output_dir, filename)
 
     with open(path, "w") as f:
         f.write(_render_markdown(use_case))

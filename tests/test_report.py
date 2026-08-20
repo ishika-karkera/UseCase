@@ -59,3 +59,40 @@ def test_save_report_updates_index_json(tmp_path):
     assert index[0]["mitre_techniques"] == ["T1110"]
     assert index[1]["title"] == "Second Use Case"
     assert index[1]["date"] == "2026-08-21"
+
+
+def test_save_report_disambiguates_same_day_collisions(tmp_path):
+    output_dir = str(tmp_path / "usecases")
+
+    # Create two use cases with the same title but different descriptions
+    first_use_case = dict(SAMPLE_USE_CASE, description="First description")
+    second_use_case = dict(SAMPLE_USE_CASE, description="Second description")
+
+    # Save both on the same day
+    path1 = report.save_report(first_use_case, output_dir=output_dir, today=date(2026, 8, 20))
+    path2 = report.save_report(second_use_case, output_dir=output_dir, today=date(2026, 8, 20))
+
+    # Paths should be different
+    assert path1 != path2
+    assert path1 == os.path.join(output_dir, "2026-08-20-brute-force-login-detection.md")
+    assert path2 == os.path.join(output_dir, "2026-08-20-brute-force-login-detection-2.md")
+
+    # Both files should exist
+    assert os.path.exists(path1)
+    assert os.path.exists(path2)
+
+    # Each file should contain its own description, not the other's
+    content1 = open(path1).read()
+    content2 = open(path2).read()
+
+    assert "First description" in content1
+    assert "First description" not in content2
+    assert "Second description" in content2
+    assert "Second description" not in content1
+
+    # Index should have both entries with correct paths
+    index_path = os.path.join(output_dir, "index.json")
+    index = json.load(open(index_path))
+    assert len(index) == 2
+    assert index[0]["path"] == path1
+    assert index[1]["path"] == path2
