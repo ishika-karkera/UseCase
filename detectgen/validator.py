@@ -10,18 +10,53 @@ LEGACY_DIRECTIVES = {
 STREAM_START_RE = re.compile(r"^\s*stream\s*(=|\bin\b)", re.IGNORECASE)
 
 
+def _mask_string_literals(query: str) -> str:
+    """Blank out the contents of quoted string literals.
+
+    Pipes, parentheses and escaped quotes inside a string literal are data, not
+    query structure, so they must not reach the structural checks. The literal's
+    opening and closing quote characters are preserved (as is the overall
+    length) so quote-balance counting still works; an escaped quote is replaced
+    along with its backslash so it is not counted as a delimiter.
+    """
+    masked = []
+    quote = None
+    i = 0
+    while i < len(query):
+        char = query[i]
+        if quote is None:
+            masked.append(char)
+            if char in ("'", '"'):
+                quote = char
+            i += 1
+            continue
+        if char == "\\" and i + 1 < len(query):
+            masked.append("__")
+            i += 2
+            continue
+        if char == quote:
+            masked.append(char)
+            quote = None
+        else:
+            masked.append("_")
+        i += 1
+    return "".join(masked)
+
+
 def validate_query(query: str) -> list[str]:
     query = query.strip()
 
     if not query:
         return ["Query is empty."]
 
-    issues = _check_balance(query)
+    masked = _mask_string_literals(query)
 
-    if ">>" in query or query.lstrip().startswith("_"):
-        issues += _check_legacy(query)
+    issues = _check_balance(masked)
+
+    if ">>" in masked or masked.lstrip().startswith("_"):
+        issues += _check_legacy(masked)
     else:
-        issues += _check_modern(query)
+        issues += _check_modern(masked)
 
     return issues
 

@@ -19,6 +19,27 @@ POSITIVE_QUERIES = [
 ]
 
 
+def test_pipe_inside_quoted_literal_is_not_a_stage_separator():
+    issues = validator.validate_query(
+        "stream=dns where rlike(query, '(evil|bad)\\.com') | select srcip"
+    )
+    assert issues == []
+
+
+def test_double_quoted_literal_with_pipe_and_parens_is_not_flagged():
+    issues = validator.validate_query(
+        'stream=dns where rlike(query, "(evil|bad)(") | select srcip'
+    )
+    assert issues == []
+
+
+def test_escaped_quote_inside_literal_is_not_unbalanced():
+    issues = validator.validate_query(
+        "stream=process where cmdline='it\\'s fine' | select host"
+    )
+    assert issues == []
+
+
 def test_positive_examples_have_no_issues():
     for query in POSITIVE_QUERIES:
         assert validator.validate_query(query) == []

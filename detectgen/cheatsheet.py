@@ -3,6 +3,10 @@ import os
 
 import openpyxl
 
+# Bumped whenever _parse_workbook's output format changes, so an existing cache
+# built by an older format is re-parsed instead of served stale.
+CACHE_FORMAT_VERSION = 2
+
 SHEET_NAMES = [
     "Start Here",
     "Basic Syntax",
@@ -26,7 +30,10 @@ def _parse_workbook(path: str) -> str:
         for row in sheet.iter_rows():
             values = [str(cell.value) for cell in row if cell.value is not None]
             if values:
-                lines.append(" | ".join(values))
+                # Cells are joined with a tab, never '|': a pipe would read as the
+                # DQL pipe operator and turn a two-column row (query, explanation)
+                # into what looks like a query piping into English prose.
+                lines.append("\t".join(values))
         sections.append("\n".join(lines))
     return "\n\n".join(sections)
 
@@ -46,9 +53,13 @@ def load_cheatsheet_text(
         try:
             with open(cache_path) as f:
                 cache = json.load(f)
-            if cache["mtime"] == mtime and cache["source_path"] == path:
+            if (
+                cache["format_version"] == CACHE_FORMAT_VERSION
+                and cache["mtime"] == mtime
+                and cache["source_path"] == path
+            ):
                 return cache["text"]
-        except (json.JSONDecodeError, KeyError, OSError):
+        except (json.JSONDecodeError, KeyError, OSError, TypeError):
             pass
 
     text = _parse_workbook(path)
@@ -57,6 +68,14 @@ def load_cheatsheet_text(
     if cache_dir:
         os.makedirs(cache_dir, exist_ok=True)
     with open(cache_path, "w") as f:
-        json.dump({"mtime": mtime, "source_path": path, "text": text}, f)
+        json.dump(
+            {
+                "format_version": CACHE_FORMAT_VERSION,
+                "mtime": mtime,
+                "source_path": path,
+                "text": text,
+            },
+            f,
+        )
 
     return text
