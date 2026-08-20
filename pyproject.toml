@@ -1,0 +1,25 @@
+[project]
+name = "detectgen"
+version = "0.1.0"
+description = "Generate DQL detection use cases and queries from attack scenarios and log samples"
+requires-python = ">=3.10"
+dependencies = [
+    "anthropic>=0.34",
+    "openpyxl>=3.1",
+]
+
+[project.scripts]
+detectgen = "detectgen.cli:main"
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0"]
+
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["detectgen*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
